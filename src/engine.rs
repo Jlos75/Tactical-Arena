@@ -66,15 +66,46 @@ impl Game {
         p.valid() && self.tiles[p.y as usize][p.x as usize].passable() && self.occupant(p).is_none()
     }
     pub fn eligible(&self, unit: &Unit) -> bool {
-        // TODO Exercice 2 : appartenance, vie et repos.
+        // TODO Exercice 2 : vie, appartenance et repos.
         unit.alive() && unit.team == self.turn && self.last[unit.team.index()] != Some(unit.id)
     }
+
     // Exercice 2 : BFS borné ; les unités vivantes et obstacles bloquent le chemin.
     pub fn reachable(&self, unit: &Unit) -> Vec<Pos> {
         // TODO Exercice 2 : BFS borné à 8 voisins ; contrôler les deux cases latérales en diagonale.
-        let _ = unit;
-        Vec::new()
+        let mut cases = Vec::new();
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        let movement = unit.stats.movement;
+
+        visited.insert(unit.pos);
+        queue.push_back((unit.pos, 0u8));
+
+        while let Some((pos, distance)) = queue.pop_front() {
+            if distance >= movement {
+                continue;
+            }
+
+            for neighbor in pos.neighbors() {
+                if visited.contains(&neighbor) || !self.free(neighbor) {
+                    continue;
+                }
+                // Verification diagonale
+                if pos.x != neighbor.x && pos.y != neighbor.y {
+                    let side1 = Pos::new(neighbor.x, pos.y);
+                    let side2 = Pos::new(pos.x, neighbor.y);
+                    if !self.free(side1) || !self.free(side2) {
+                        continue;
+                    }
+                }
+                visited.insert(neighbor);
+                cases.push(neighbor);
+                queue.push_back((neighbor, distance + 1));
+            }
+        }
+        cases
     }
+
     /// Assaut : portée Chebyshev 2, bloqué par les rochers sur le segment.
     pub fn charge_clear(&self, from: Pos, target: Pos) -> bool {
         // TODO Exercice 2 : contrôler les cases intermédiaires, y compris les coins.
