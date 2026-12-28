@@ -2,13 +2,13 @@ use crate::model::*;
 use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use std::collections::{HashSet, VecDeque};
 
-// Exercice 1 : la carte est reproductible et le terrain praticable est connExercice e.
+// Exercice 1 : la carte est reproductible et le terrain praticable est connexe.
 pub fn connected(tiles: &[[Tile; SIZE]; SIZE]) -> bool {
     // TODO Exercice 1 : BFS orthogonal (voisins de même ligne ou colonne) et nombre de cases praticables.
     let _=tiles; false
 }
 pub fn generate_map(seed: u32) -> [[Tile; SIZE]; SIZE] {
-    // TODO Exercice 1 : générer 4 rochers et 4 forêts sur toute la carte, préserver la connExercice ité.
+    // TODO Exercice 1 : générer 4 rochers et 4 forêts sur toute la carte, préserver la connexité.
     let _=seed; [[Tile::Grass;SIZE];SIZE]
 }
 impl Game {
@@ -41,7 +41,10 @@ impl Game {
     }
     pub fn eligible(&self, unit: &Unit) -> bool {
         // TODO Exercice 2 : appartenance, vie et repos.
-        let _=unit; false
+        unit.alive()
+            && unit.team == self.turn
+            && self.last[unit.team.index()] != Some(unit.id)
+
 }
     // Exercice 2 : BFS borné ; les unités vivantes et obstacles bloquent le chemin.
     pub fn reachable(&self, unit: &Unit) -> Vec<Pos> {
