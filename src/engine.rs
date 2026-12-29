@@ -286,20 +286,113 @@ impl Game {
 
     pub fn winner(&self) -> Option<Team> {
         // TODO Exercice 3 : convertir Outcome en Option.
-        None
+        match self.outcome {
+            Outcome::Won(Team) => Some(Team),
+            Outcome::Draw => None,
+            Outcome::Playing => None,
+        }
     }
 
     pub fn apply_action(&mut self, action: Action) -> Result<(), GameError> {
         // TODO Exercice 3 : validation atomique avant mutation.
-        let _ = action;
-        Err(GameError::Incomplete)
+        //Verifation partie en cours
+        if self.outcome != Outcome::Playing {
+            return Err(GameError::Finished);
+        }
+        if !self.legal_actions().contains(&action) {
+            return Err(GameError::IllegalAction);
+        }
+
+        self.apply_legal(action, true);
+        Ok(())
     }
 
     // Exercice 3 : une seule transition de tour. record=false évite le coût du journal dans l'IA.
     pub(crate) fn apply_legal(&mut self, action: Action, record: bool) {
         // TODO Exercice 3 : mouvement puis effet, repos, victoire/nul, tour.
         // Ne pas produire de journal quand record=false (simulation IA).
-        let _ = (action, record);
+        // Déplacement et application de l'effet
+        match action {
+            Action::Pass => {}
+
+            Action::Activate { unit, to, effect } => {
+                // Récupérer l'indice de l'unité
+                let index = self
+                    .units
+                    .iter()
+                    .position(|u| u.id == unit && u.alive())
+                    .expect("Unité introuvable");
+
+                // Déplacer l'unité si nécessaire
+                if let Some(pos) = to {
+                    self.units[index].pos = pos;
+                }
+
+                // Appliquer l'effet
+                match effect {
+                    Effect::Wait => {}
+
+                    Effect::Guard => {
+                        self.units[index].shield = true;
+                        self.units[index].special_used = true;
+                    }
+
+                    Effect::Attack { target }
+                    | Effect::Volley { target }
+                    | Effect::Charge { target } => {
+                        let mut damage = self.units[index].stats.attack;
+
+                        // Bonus capacité offensive
+                        if matches!(effect, Effect::Volley { .. } | Effect::Charge { .. }) {
+                            damage += 1;
+                            self.units[index].special_used = true;
+                        }
+
+                        // Recuperer la cible par référence mutable
+                        let enemy = self
+                            .units
+                            .iter_mut()
+                            .find(|u| u.id == target && u.alive())
+                            .expect("Cible introuvable");
+
+                        // Appliquer garde
+                        if enemy.shield {
+                            damage = damage.saturating_sub(1);
+                            enemy.shield = false;
+                        }
+
+                        // Retirer points de vie
+                        enemy.hp = enemy.hp.saturating_sub(damage);
+                    }
+                }
+            }
+        }
+
+        // Mettre à jour la dernière unité activée
+        self.last[self.turn.index()] = action.unit();
+
+        // Incrémenter le compteur de tours
+        self.ply += 1;
+
+        // Vérifier la victoire
+        if !self
+            .units
+            .iter()
+            .any(|u| u.team == self.turn.other() && u.alive())
+        {
+            self.outcome = Outcome::Won(self.turn);
+        } else if self.ply >= MAX_TURNS {
+            self.outcome = Outcome::Draw;
+        }
+
+        // Journaliser uniquement les coups réels
+        if record {
+            self.log
+                .push(format!("{} : {:?}", self.turn.label(), action));
+        }
+
+        // Changer le camp courant
+        self.turn = self.turn.other();
     }
 
     /// Simulation sans historique : l'action doit provenir de legal_actions.
