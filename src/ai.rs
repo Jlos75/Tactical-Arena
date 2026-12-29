@@ -1,7 +1,5 @@
 //! Alpha-bêta sur des tours complets. Rayon seulement à la racine.
 use crate::model::*;
-use rayon::prelude::*;
-use std::cmp::Reverse;
 
 pub trait Strategy: Send {
     fn analyze(&mut self, game: &Game) -> SearchReport;
@@ -23,18 +21,51 @@ pub struct SearchReport {
 
 /// Score toujours exprimé du point de vue du camp racine.
 pub fn evaluate(game: &Game, root: Team) -> i32 {
-    // TODO Exercice 4 : concevoir VOTRE fonction d’évaluation de la grille,
+    //  Exercice 4 : concevoir VOTRE fonction d’évaluation de la grille,
     // score relatif à root, états terminaux prioritaires ; justifier et tester les critères.
-    let _ = (game, root);
-    0
+    const WIN_SCORE: i32 = 100_000;
+
+    // Évaluation des états terminaux
+    match game.outcome {
+        Outcome::Won(team) => {
+            if team == root {
+                return WIN_SCORE;
+            } else {
+                return -WIN_SCORE;
+            }
+        }
+        Outcome::Draw => return 0,
+        Outcome::Playing => {}
+    }
+
+    let mut score = 0;
+
+    for unit in &game.units {
+        // Valeur d'une unité éliminée
+        let death = if !unit.alive() { 3 } else { 0 };
+
+        // Nombre de PV perdus
+        let hp_lost = i32::from(
+            unit.stats.hp.saturating_sub(unit.hp)
+        );
+
+        if unit.team == root {
+            score -= death + hp_lost;
+        } else {
+            score += death + hp_lost;
+        }
+    }
+
+    score
 }
+
 /// Ordre de recherche : éliminations, attaques, rapprochement, garde, passage.
 /// Aucun coup légal n'est supprimé : l'ordre ne modifie pas le résultat exact.
 fn ordered_actions(game: &Game) -> Vec<Action> {
     // TODO Exercice 4 : optionnel, ordre tactique sans supprimer de coup.
     game.legal_actions()
 }
-pub fn alpha_beta(game: &Game, depth: u8, root: Team, mut alpha: i32, mut beta: i32) -> i32 {
+pub fn alpha_beta(game: &Game, depth: u8, root: Team, alpha: i32, beta: i32) -> i32 {
     // TODO Exercice 4 : récursion Max/Min, bornes alpha/bêta, coupure.
     let _ = (game, depth, root, alpha, beta);
     0
