@@ -246,8 +246,42 @@ impl Game {
     }
 
     pub fn legal_actions(&self) -> Vec<Action> {
-        // TODO Exercice 2 : combiner destination et effet, plus Pass.
-        Vec::new()
+        if self.outcome != Outcome::Playing {
+            return Vec::new();
+        }
+
+        let mut actions = Vec::new();
+
+        for unit in self.units.iter().filter(|u| self.eligible(u)) {
+            // Effets sans déplacement (effects_at ne génère jamais Wait).
+            for effect in self.effects_at(unit, unit.pos) {
+                actions.push(Action::Activate {
+                    unit: unit.id,
+                    to: None,
+                    effect,
+                });
+            }
+
+            // Déplacements seuls, puis déplacements suivis d'un effet depuis la destination.
+            for pos in self.reachable(unit) {
+                actions.push(Action::Activate {
+                    unit: unit.id,
+                    to: Some(pos),
+                    effect: Effect::Wait,
+                });
+
+                for effect in self.effects_at(unit, pos) {
+                    actions.push(Action::Activate {
+                        unit: unit.id,
+                        to: Some(pos),
+                        effect,
+                    });
+                }
+            }
+        }
+
+        actions.push(Action::Pass);
+        actions
     }
 
     pub fn winner(&self) -> Option<Team> {
@@ -343,5 +377,57 @@ mod tests {
         let e_cav_moved = g.effects_at(&g.units[4], Pos::new(3, 3));
         assert!(e_cav_moved.contains(&Effect::Charge { target: 6 }));
         assert_eq!(g.units[4].pos, Pos::new(3, 2)); // aucune mutation
+    }
+
+    #[test]
+    fn legal_actions_empty_when_finished() {
+        let mut g = empty_game();
+        g.outcome = Outcome::Won(Team::Blue);
+        assert!(g.legal_actions().is_empty());
+
+        g.outcome = Outcome::Draw;
+        assert!(g.legal_actions().is_empty());
+    }
+
+    #[test]
+    fn legal_actions_composite_rules_and_no_duplicates() {
+        let mut g = empty_game();
+        g.units[0].pos = Pos::new(2, 1); // Soldat bleu éligible
+        g.units[6].pos = Pos::new(4, 1); // Ennemi à distance 2
+        g.last[0] = Some(1); // Autre soldat bleu en repos
+
+        let before = g.clone();
+        let actions = g.legal_actions();
+
+        assert_eq!(g, before);
+        assert_eq!(actions.iter().filter(|&&a| a == Action::Pass).count(), 1);
+        assert!(!actions.iter().any(|a| a.unit() == Some(1)));
+        assert!(!actions.iter().any(|a| matches!(
+            a,
+            Action::Activate {
+                to: None,
+                effect: Effect::Wait,
+                ..
+            }
+        )));
+        assert!(!actions.contains(&Action::Activate {
+            unit: 0,
+            to: None,
+            effect: Effect::Attack { target: 6 },
+        }));
+        assert!(actions.contains(&Action::Activate {
+            unit: 0,
+            to: Some(Pos::new(3, 1)),
+            effect: Effect::Attack { target: 6 },
+        }));
+        assert!(actions.contains(&Action::Activate {
+            unit: 0,
+            to: Some(Pos::new(3, 1)),
+            effect: Effect::Wait,
+        }));
+
+        for (i, a) in actions.iter().enumerate() {
+            assert!(!actions[i + 1..].contains(a), "Action dupliquée : {a:?}");
+        }
     }
 }
