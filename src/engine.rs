@@ -136,8 +136,40 @@ impl Game {
     /// Assaut : portée Chebyshev 2, bloqué par les rochers sur le segment.
     pub fn charge_clear(&self, from: Pos, target: Pos) -> bool {
         // TODO Exercice 2 : contrôler les cases intermédiaires, y compris les coins.
-        let _ = (from, target);
-        false
+        if !from.valid() || !target.valid() {
+            return false;
+        }
+        // Direction du segment
+        let dx = i32::from(target.x) - i32::from(from.x);
+        let dy = i32::from(target.y) - i32::from(from.y);
+
+        // Rectangle englobant le segment
+        let min_x = from.x.min(target.x);
+        let max_x = from.x.max(target.x);
+        let min_y = from.y.min(target.y);
+        let max_y = from.y.max(target.y);
+
+        for x in min_x..=max_x {
+            for y in min_y..=max_y {
+                // Seuls les rochers bloquent l'assaut
+                if self.tiles[y as usize][x as usize] != Tile::Rock {
+                    continue;
+                }
+
+                // Position du rocher par rapport au départ
+                let rx = i32::from(x) - i32::from(from.x);
+                let ry = i32::from(y) - i32::from(from.y);
+
+                // Produit vectoriel
+                let cross = dx * ry - dy * rx;
+
+                // Intersection du segment avec le rocher
+                if 2 * cross.abs() <= dx.abs() + dy.abs() {
+                    return false;
+                }
+            }
+        }
+    true
     }
 
     // Exercice 2 : les effets sont vérifiés depuis la destination éventuelle, sans muter le jeu.
