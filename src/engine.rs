@@ -72,13 +72,11 @@ impl Game {
         let tiles = generate_map(seed);
         let mut units = Vec::new();
         let mut spawn_rng = StdRng::seed_from_u64(u64::from(seed) ^ 0xA7E9_513C_6B82_D40F);
-        // TODO Exercice 1 : remplacer cette disposition provisoire par un tirage
-        // global sans remise sur toutes les cases praticables, avec spawn_rng.
-        let positions: Vec<_> = (0..SIZE as u8)
+        let mut positions: Vec<_> = (0..SIZE as u8)
             .flat_map(|y| (0..SIZE as u8).map(move |x| Pos::new(x, y)))
             .filter(|p| tiles[p.y as usize][p.x as usize].passable())
             .collect();
-        let _ = &mut spawn_rng;
+        positions.shuffle(&mut spawn_rng);
         for team in [Team::Blue, Team::Red] {
             for (i, &kind) in Kind::ALL.iter().enumerate() {
                 let stats = peoples[team.index()].stats(kind);
