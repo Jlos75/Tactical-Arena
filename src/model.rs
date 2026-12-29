@@ -30,20 +30,33 @@ impl Team {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum People {
-    Romans, // TODO Exercice 1 : ajouter les sept autres peuples (voir le contrat JSON).
+    Romans,
+    Carthaginians,
+    Persians,
+    Numidians,
+    Greeks,
+    Egyptians,
+    Sumerians,
+    Germans,
 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
-    Soldier, // TODO Exercice 1 : ajouter Archer et Cavalry.
+    Soldier,
+    Archer,
+    Cavalry,
 }
 impl Kind {
-    pub const ALL: &'static [Self] = &[Self::Soldier] // TODO Exercice 1 : compléter la liste des types
-    ;
+    pub const ALL: &'static [Self] = &[Self::Soldier, Self::Archer, Self::Cavalry];
+
     pub fn label(self) -> &'static str {
         match self {
-            Self::Soldier => "Soldat", // TODO Exercice 1 : compléter match
+            Self::Soldier => "Soldat",
+            Self::Archer => "Archer",
+            Self::Cavalry => "Cavalier",
         }
     }
+
     pub fn base(self) -> Stats {
         match self {
             Self::Soldier => Stats {
@@ -52,7 +65,18 @@ impl Kind {
                 hp: 3,
                 range: 1,
             },
-            // TODO Exercice 1 : caractéristiques des deux autres types.
+            Self::Archer => Stats {
+                movement: 1,
+                attack: 1,
+                hp: 1,
+                range: 3,
+            },
+            Self::Cavalry => Stats {
+                movement: 2,
+                attack: 3,
+                hp: 2,
+                range: 1,
+            },
         }
     }
 }
@@ -65,9 +89,19 @@ pub struct Stats {
 }
 impl People {
     pub fn stats(self, kind: Kind) -> Stats {
-        // TODO Exercice 1 : bonus selon (self, kind), sans modifier les autres stats.
-        let _ = self;
-        kind.base()
+        let mut s = kind.base();
+        match (self, kind) {
+            (Self::Romans, Kind::Soldier) => s.hp += 1,
+            (Self::Carthaginians, Kind::Cavalry) => s.hp += 1,
+            (Self::Persians, Kind::Archer) => s.range += 1,
+            (Self::Numidians, Kind::Cavalry) => s.movement += 1,
+            (Self::Greeks, Kind::Soldier) => s.attack += 1,
+            (Self::Egyptians, Kind::Archer) => s.attack += 1,
+            (Self::Sumerians, Kind::Soldier) => s.hp += 1,
+            (Self::Germans, Kind::Soldier) => s.movement += 1,
+            _ => {}
+        }
+        s
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
