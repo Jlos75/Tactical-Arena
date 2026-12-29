@@ -1,5 +1,7 @@
 //! Alpha-bêta sur des tours complets. Rayon seulement à la racine.
 use crate::model::*;
+use rayon::prelude::*;
+use std::cmp::Reverse;
 
 pub trait Strategy: Send {
     fn analyze(&mut self, game: &Game) -> SearchReport;
@@ -65,7 +67,7 @@ fn ordered_actions(game: &Game) -> Vec<Action> {
     // TODO Exercice 4 : optionnel, ordre tactique sans supprimer de coup.
     game.legal_actions()
 }
-pub fn alpha_beta(game: &Game, depth: u8, root: Team, alpha: i32, beta: i32) -> i32 {
+pub fn alpha_beta(game: &Game, depth: u8, root: Team, mut alpha: i32, mut beta: i32) -> i32 {
     // TODO Exercice 4 : récursion Max/Min, bornes alpha/bêta, coupure.
     let _ = (game, depth, root, alpha, beta);
     0
