@@ -285,16 +285,16 @@ impl Game {
     }
 
     pub fn winner(&self) -> Option<Team> {
-        // TODO Exercice 3 : convertir Outcome en Option.
+        //  Exercice 3 : convertir Outcome en Option.
         match self.outcome {
-            Outcome::Won(Team) => Some(Team),
+            Outcome::Won(team) => Some(team),
             Outcome::Draw => None,
             Outcome::Playing => None,
         }
     }
 
     pub fn apply_action(&mut self, action: Action) -> Result<(), GameError> {
-        // TODO Exercice 3 : validation atomique avant mutation.
+        //  Exercice 3 : validation atomique avant mutation.
         //Verifation partie en cours
         if self.outcome != Outcome::Playing {
             return Err(GameError::Finished);
@@ -309,7 +309,7 @@ impl Game {
 
     // Exercice 3 : une seule transition de tour. record=false évite le coût du journal dans l'IA.
     pub(crate) fn apply_legal(&mut self, action: Action, record: bool) {
-        // TODO Exercice 3 : mouvement puis effet, repos, victoire/nul, tour.
+        // Exercice 3 : mouvement puis effet, repos, victoire/nul, tour.
         // Ne pas produire de journal quand record=false (simulation IA).
         // Déplacement et application de l'effet
         match action {
@@ -522,5 +522,60 @@ mod tests {
         for (i, a) in actions.iter().enumerate() {
             assert!(!actions[i + 1..].contains(a), "Action dupliquée : {a:?}");
         }
+    }
+
+    #[test]
+    fn invalid_composite_with_used_special() {
+        let mut g = empty_game();
+
+        g.units[8].pos = Pos::new(4, 3);
+        g.units[2].special_used = true;
+
+        let destination = Pos::new(2, 3);
+
+        // Vérifier que le déplacement est possible
+        assert!(g.reachable(&g.units[2]).contains(&destination));
+
+        let action = Action::Activate {
+            unit: 2,
+            to: Some(destination),
+            effect: Effect::Volley { target: 8 },
+        };
+
+        let before = g.clone();
+
+        assert_eq!(g.apply_action(action), Err(GameError::IllegalAction));
+
+        // Aucune modification du jeu
+        assert_eq!(g, before);
+    }
+    #[test]
+    fn simulation_without_log() {
+        let g = empty_game();
+        let before = g.clone();
+
+        let action = Action::Activate {
+            unit: 0,
+            to: Some(Pos::new(2, 1)),
+            effect: Effect::Guard,
+        };
+
+        assert!(g.legal_actions().contains(&action));
+
+        let simulated = g.simulated(action);
+
+        assert_eq!(g, before);
+        assert!(simulated.log.is_empty());
+        assert_eq!(simulated.ply, g.ply + 1);
+        assert_eq!(simulated.turn, Team::Red);
+
+        // Comparer la simulation avec un vrai coup
+        let mut real = g.clone();
+        real.apply_action(action).unwrap();
+
+        assert_eq!(real.log.len(), g.log.len() + 1);
+
+        real.log.clear();
+        assert_eq!(real, simulated);
     }
 }
