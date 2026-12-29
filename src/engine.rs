@@ -122,20 +122,54 @@ impl Game {
     }
 
     pub fn eligible(&self, unit: &Unit) -> bool {
-        // TODO Exercice 2 : appartenance, vie et repos.
         unit.alive() && unit.team == self.turn && self.last[unit.team.index()] != Some(unit.id)
     }
 
     // Exercice 2 : BFS borné ; les unités vivantes et obstacles bloquent le chemin.
     pub fn reachable(&self, unit: &Unit) -> Vec<Pos> {
-        // TODO Exercice 2 : BFS borné à 8 voisins ; contrôler les deux cases latérales en diagonale.
-        let _ = unit;
-        Vec::new()
+        if !unit.alive() || !unit.pos.valid() {
+            return Vec::new();
+        }
+
+        let max_steps = unit.stats.movement;
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        let mut result = Vec::new();
+
+        visited.insert(unit.pos);
+        queue.push_back((unit.pos, 0u8));
+
+        while let Some((pos, dist)) = queue.pop_front() {
+            if dist >= max_steps {
+                continue;
+            }
+
+            for next in pos.neighbors() {
+                if !self.free(next) {
+                    continue;
+                }
+
+                // En diagonale, les deux cases latérales doivent aussi être libres.
+                if next.x != pos.x && next.y != pos.y {
+                    let side_a = Pos::new(next.x, pos.y);
+                    let side_b = Pos::new(pos.x, next.y);
+                    if !self.free(side_a) || !self.free(side_b) {
+                        continue;
+                    }
+                }
+
+                if visited.insert(next) {
+                    result.push(next);
+                    queue.push_back((next, dist + 1));
+                }
+            }
+        }
+
+        result
     }
 
     /// Assaut : portée Chebyshev 2, bloqué par les rochers sur le segment.
     pub fn charge_clear(&self, from: Pos, target: Pos) -> bool {
-        // TODO Exercice 2 : contrôler les cases intermédiaires, y compris les coins.
         if !from.valid() || !target.valid() {
             return false;
         }
@@ -169,14 +203,46 @@ impl Game {
                 }
             }
         }
-    true
+        true
     }
 
     // Exercice 2 : les effets sont vérifiés depuis la destination éventuelle, sans muter le jeu.
     pub fn effects_at(&self, u: &Unit, pos: Pos) -> Vec<Effect> {
-        // TODO Exercice 2 : attaques et capacités depuis pos, sans mutation ; utiliser charge_clear.
-        let _ = (u, pos);
-        Vec::new()
+        if !u.alive() || !pos.valid() {
+            return Vec::new();
+        }
+
+        let mut effects = Vec::new();
+
+        // Garde disponible pour le soldat tant que la capacité n'est pas consommée.
+        if u.kind == Kind::Soldier && !u.special_used {
+            effects.push(Effect::Guard);
+        }
+
+        let range = u16::from(u.stats.range);
+        for target in self.units.iter().filter(|e| e.alive() && e.team != u.team) {
+            let dist = pos.distance(target.pos);
+
+            // Attaque normale : ignore les obstacles.
+            if dist <= range {
+                effects.push(Effect::Attack { target: target.id });
+            }
+
+            // Capacités offensives spéciales.
+            if !u.special_used {
+                match u.kind {
+                    Kind::Archer if dist <= range => {
+                        effects.push(Effect::Volley { target: target.id });
+                    }
+                    Kind::Cavalry if dist <= 2 && self.charge_clear(pos, target.pos) => {
+                        effects.push(Effect::Charge { target: target.id });
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        effects
     }
 
     pub fn legal_actions(&self) -> Vec<Action> {
@@ -210,5 +276,72 @@ impl Game {
         };
         next.apply_legal(action, false);
         next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_game() -> Game {
+        let mut g = Game::new(
+            42,
+            [People::Romans, People::Carthaginians],
+            [Controller::Human; 2],
+        );
+        g.tiles = [[Tile::Grass; SIZE]; SIZE];
+        for u in &mut g.units {
+            u.pos = Pos::new(if u.team == Team::Blue { 1 } else { 6 }, u.id % 6 + 1);
+        }
+        g
+    }
+
+    #[test]
+    fn effects_at_respects_range_and_enemy_only() {
+        let mut g = empty_game();
+        g.units[0].pos = Pos::new(3, 3); // Soldat bleu (portée 1)
+        g.units[1].pos = Pos::new(4, 3); // Allié voisin
+        g.units[6].pos = Pos::new(4, 4); // Ennemi en diagonale (Chebyshev = 1)
+        g.units[7].pos = Pos::new(5, 5); // Ennemi hors portée (Chebyshev = 2)
+
+        let effects = g.effects_at(&g.units[0], g.units[0].pos);
+        assert!(effects.contains(&Effect::Guard));
+        assert!(effects.contains(&Effect::Attack { target: 6 }));
+        assert!(!effects.contains(&Effect::Attack { target: 1 }));
+        assert!(!effects.contains(&Effect::Attack { target: 7 }));
+    }
+
+    #[test]
+    fn effects_at_hides_used_special_and_handles_obstacles() {
+        let mut g = empty_game();
+        // Archer bleu (id 2) face à un ennemi derrière un rocher
+        g.units[2].pos = Pos::new(1, 3);
+        g.units[8].pos = Pos::new(4, 3); // Distance 3 = portée de base
+        g.tiles[3][2] = Tile::Rock;
+
+        let e_archer = g.effects_at(&g.units[2], g.units[2].pos);
+        assert!(e_archer.contains(&Effect::Attack { target: 8 }));
+        assert!(e_archer.contains(&Effect::Volley { target: 8 }));
+
+        g.units[2].special_used = true;
+        let e_archer_used = g.effects_at(&g.units[2], g.units[2].pos);
+        assert!(e_archer_used.contains(&Effect::Attack { target: 8 }));
+        assert!(!e_archer_used.contains(&Effect::Volley { target: 8 }));
+
+        // Cavalier bleu (id 4) : l'assaut est bloqué par un rocher
+        g.units[4].pos = Pos::new(3, 3);
+        g.units[6].pos = Pos::new(5, 3);
+        g.tiles[3][4] = Tile::Rock;
+
+        let e_cav = g.effects_at(&g.units[4], g.units[4].pos);
+        assert!(!e_cav.contains(&Effect::Charge { target: 6 }));
+        assert!(!e_cav.contains(&Effect::Attack { target: 6 }));
+
+        // Position finale d'un déplacement (3, 2) -> (3, 3) : vérifie depuis la nouvelle case
+        g.tiles[3][4] = Tile::Grass;
+        g.units[4].pos = Pos::new(3, 2);
+        let e_cav_moved = g.effects_at(&g.units[4], Pos::new(3, 3));
+        assert!(e_cav_moved.contains(&Effect::Charge { target: 6 }));
+        assert_eq!(g.units[4].pos, Pos::new(3, 2)); // aucune mutation
     }
 }
