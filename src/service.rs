@@ -52,9 +52,50 @@ impl Shared {
         Ok(s.view())
     }
     pub async fn ai_turn(&self, expected: u64) -> Result<View, String> {
-        // TODO Exercice 5 : sémaphore, copie sous verrou, spawn_blocking,
-        // await, rapport de recherche exacte, contrôle du contrôleur et de la révision, validation et mise à jour.
-        let _ = expected;
-        Err("IA à implémenter".into())
+        let _permit = self
+            .ai_slot
+            .try_acquire()
+            .map_err(|_| "Un calcul IA est déjà en cours".to_string())?;
+
+        let snapshot = {
+            let s = self.session.lock().await;
+            if s.revision != expected
+                || !s.game.controllers[s.game.turn.index()].is_ai()
+                || s.game.outcome != Outcome::Playing
+            {
+                return Err("Tour IA obsolète ou non autorisé".into());
+            }
+            s.game.clone()
+        };
+
+        let report = tokio::task::spawn_blocking(move || {
+            let mut strat = ai::strategy(&snapshot).ok_or("Contrôleur IA introuvable")?;
+            Ok::<_, String>(strat.analyze(&snapshot))
+        })
+        .await
+        .map_err(|e| format!("Échec de la tâche IA : {e}"))??;
+
+        let action = report
+            .action
+            .ok_or_else(|| "Aucun coup IA disponible".to_string())?;
+
+        let mut s = self.session.lock().await;
+        if s.revision != expected
+            || !s.game.controllers[s.game.turn.index()].is_ai()
+            || s.game.outcome != Outcome::Playing
+        {
+            return Err("La partie a changé pendant le calcul IA".into());
+        }
+
+        let team = s.game.turn;
+        s.game.apply_action(action).map_err(|e| e.to_string())?;
+        s.game.log.push(format!(
+            "IA {} : profondeur exacte {}",
+            team.label(),
+            report.completed_depth
+        ));
+        s.revision += 1;
+
+        Ok(s.view())
     }
 }
