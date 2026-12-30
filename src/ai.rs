@@ -128,32 +128,66 @@ pub fn alpha_beta(game: &Game, depth: u8, root: Team, mut alpha: i32, mut beta: 
 }
 
 pub fn score_action(game: &Game, action: Action, depth: u8) -> i32 {
-    // TODO Exercice 4 : simuler puis appeler    à profondeur - 1.
-    let _ = (game, action, depth);
-    0
+    //  Exercice 4 : simuler puis appeler    à profondeur - 1.
+    if depth == 0 {
+        return evaluate(game, game.turn);
+    }
+
+    let next = game.simulated(action);
+
+    alpha_beta(
+        &next,
+        depth - 1,
+        game.turn,
+        i32::MIN,
+        i32::MAX,
+    )
 }
 fn select(actions: Vec<Action>, scores: Vec<i32>) -> Option<Action> {
-    // TODO Exercice 4 : départage déterministe par dernier maximum.
-    let _ = (actions, scores);
-    None
+    //  Exercice 4 : départage déterministe par dernier maximum.
+    let mut best_action = None;
+    let mut best_score = i32::MIN;
+
+    for (action, score) in actions.into_iter().zip(scores) {
+        if score >= best_score {
+            best_score = score;
+            best_action = Some(action);
+        }
+    }
+
+    best_action
 }
-/// TODO Exercice 4 : évaluer toutes les branches racine à depth, sans limite de nœuds.
+///  Exercice 4 : évaluer toutes les branches racine à depth, sans limite de nœuds.
 /// Même résultat exact dans les deux modes, départage déterministe.
 pub fn search_report(game: &Game, depth: u8, parallel: bool) -> SearchReport {
-    let _ = (game, depth, parallel);
+let actions = game.legal_actions();
+
+    // Aucune recherche possible
+    if actions.is_empty() || depth == 0 {
+        return SearchReport {
+            action: None,
+            completed_depth: 0,
+        };
+    }
+
+    // Le parallélisme sera implémenté dans l'issue #17
+    let _ = parallel;
+
+    // Calcul séquentiel des scores
+    let scores: Vec<i32> = actions
+        .iter()
+        .map(|&action| score_action(game, action, depth))
+        .collect();
+
+    // Sélection de la meilleure action
     SearchReport {
-        action: None,
-        completed_depth: 0,
+        action: select(actions, scores),
+        completed_depth: depth,
     }
 }
 impl Strategy for SequentialStrategy {
     fn analyze(&mut self, game: &Game) -> SearchReport {
-        // TODO Exercice 4 : recherche séquentielle
-        let _ = game;
-        SearchReport {
-            action: None,
-            completed_depth: 0,
-        }
+        search_report(game, self.depth, false)
     }
 }
 impl Strategy for ParallelStrategy {
@@ -167,9 +201,8 @@ impl Strategy for ParallelStrategy {
     }
 }
 pub fn decide<S: Strategy + ?Sized>(strategy: &mut S, game: &Game) -> Option<Action> {
-    // TODO Exercice 4 : appel via borne de trait.
-    let _ = (strategy, game);
-    None
+    //  Exercice 4 : appel via borne de trait.
+    strategy.choose_action(game)
 }
 pub fn strategy(game: &Game) -> Option<Box<dyn Strategy>> {
     // TODO Exercice 4 : sélectionner le contrôleur du camp courant, son mode et sa profondeur.
