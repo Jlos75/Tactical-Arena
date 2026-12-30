@@ -264,14 +264,18 @@ pub fn search_report(game: &Game, depth: u8, parallel: bool) -> SearchReport {
         };
     }
 
-    // Le parallélisme sera implémenté dans l'issue #17
-    let _ = parallel;
-
-    // Calcul séquentiel des scores
-    let scores: Vec<i32> = actions
-        .iter()
-        .map(|&action| score_action(game, action, depth))
-        .collect();
+    // Calcul des scores (parallèle à la racine avec Rayon, ou séquentiel)
+    let scores: Vec<i32> = if parallel {
+        actions
+            .par_iter()
+            .map(|&action| score_action(game, action, depth))
+            .collect()
+    } else {
+        actions
+            .iter()
+            .map(|&action| score_action(game, action, depth))
+            .collect()
+    };
 
     // Sélection de la meilleure action
     SearchReport {
@@ -286,12 +290,7 @@ impl Strategy for SequentialStrategy {
 }
 impl Strategy for ParallelStrategy {
     fn analyze(&mut self, game: &Game) -> SearchReport {
-        // TODO Exercice 4 : recherche parallèle à la racine
-        let _ = game;
-        SearchReport {
-            action: None,
-            completed_depth: 0,
-        }
+        search_report(game, self.depth, true)
     }
 }
 pub fn decide<S: Strategy + ?Sized>(strategy: &mut S, game: &Game) -> Option<Action> {
