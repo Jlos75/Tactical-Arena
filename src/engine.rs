@@ -103,6 +103,7 @@ impl Game {
             units,
             turn: Team::Blue,
             last: [None; 2],
+            pass_streak: [0; 2],
             ply: 0,
             outcome: Outcome::Playing,
             log: vec!["La bataille commence. Aux Bleus de jouer.".into()],
@@ -371,6 +372,15 @@ impl Game {
         // Mettre à jour la dernière unité activée
         self.last[self.turn.index()] = action.unit();
 
+        // Compter les passages aussi pendant les simulations de l'IA.
+        // Le tour adverse n'interrompt pas la série du camp courant.
+        let index = self.turn.index();
+        if action == Action::Pass {
+            self.pass_streak[index] = self.pass_streak[index].saturating_add(1);
+        } else {
+            self.pass_streak[index] = 0;
+        }
+
         // Incrémenter le compteur de tours
         self.ply += 1;
 
@@ -549,6 +559,36 @@ mod tests {
         // Aucune modification du jeu
         assert_eq!(g, before);
     }
+
+    #[test]
+    fn consecutive_passes_are_independent_and_reset_on_activation() {
+        let mut g = empty_game();
+        assert_eq!(g.pass_streak, [0; 2]);
+
+        for streak in 1..=5 {
+            // Une simulation doit modifier la série de sa copie uniquement.
+            let simulated = g.simulated(Action::Pass);
+            assert_eq!(simulated.pass_streak, [streak, streak - 1]);
+            assert_eq!(g.pass_streak, [streak - 1; 2]);
+
+            g.apply_action(Action::Pass).unwrap();
+            let mut real_without_log = g.clone();
+            real_without_log.log.clear();
+            assert_eq!(simulated, real_without_log);
+
+            g.apply_action(Action::Pass).unwrap();
+            assert_eq!(g.pass_streak, [streak; 2]);
+        }
+
+        let activation = g
+            .legal_actions()
+            .into_iter()
+            .find(|&action| action != Action::Pass)
+            .unwrap();
+        g.apply_action(activation).unwrap();
+        assert_eq!(g.pass_streak, [0, 5]);
+    }
+
     #[test]
     fn simulation_without_log() {
         let g = empty_game();

@@ -11,6 +11,8 @@ Installer Rust stable récent et Cargo, puis `cargo run --release`. Ouvrir http:
 - Sélectionner une unité du camp humain actif, prévisualiser son déplacement, puis attaquer/utiliser une capacité/confirmer le déplacement. Le passage est possible. Les diagonales et les capacités suivent les règles du sujet.
 - Les IA jouent automatiquement ; Pause IA arrête l'enchaînement entre tours, pas le calcul en cours. Les niveaux 1/2/3/4/5/6 sont exacts : seules les coupures alpha-bêta et les fins de partie écourtent les branches. Aucune limite de temps ou de nœuds. Les profondeurs 5/6 peuvent prendre énormément de temps sur un plateau complet. Les réglages et la nouvelle bataille sont désactivés pendant un calcul. Pour interrompre réellement un calcul, arrêter le processus serveur (Ctrl+C).
 
+( En cas de problème pour fermer et relance l'application utilisez `cargo run --release --target-dir "$env:TEMP\tactical-arena-build"` au lieu de `cargo run --release` )
+
 ## Tests et mesures
 
 ```sh

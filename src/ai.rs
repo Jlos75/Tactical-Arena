@@ -5,6 +5,12 @@ use std::cmp::Reverse;
 
 const WIN_SCORE: i32 = 100_000;
 
+/// Signature commune des heuristiques, utilisées par la même recherche.
+pub type EvaluationFn = fn(&Game, Team) -> i32;
+
+// À choisir après la comparaison expérimentale. La référence reste matérielle.
+const DEFAULT_EVALUATION: EvaluationFn = evaluate;
+
 pub trait Strategy: Send {
     fn analyze(&mut self, game: &Game) -> SearchReport;
     fn choose_action(&mut self, game: &Game) -> Option<Action> {
@@ -42,22 +48,55 @@ pub fn evaluate(game: &Game, root: Team) -> i32 {
     }
 
     let mut score = 0;
+    let mut position_score = 0;
 
     for unit in &game.units {
-        // Valeur d'une unité éliminée
         let death = if !unit.alive() { 3 } else { 0 };
 
-        // Nombre de PV perdus
-        let hp_lost = i32::from(unit.stats.hp.saturating_sub(unit.hp));
+        let hp_lost = i32::from(
+            unit.stats.hp.saturating_sub(unit.hp)
+        );
 
-        if unit.team == root {
-            score -= death + hp_lost;
+        let capacity = if unit.alive() && !unit.special_used {
+            1
         } else {
-            score += death + hp_lost;
+            0
+        };
+
+        let sign = if unit.team == root { 1 } else { -1 };
+
+        score += sign * (capacity - death - hp_lost);
+
+        if unit.alive() {
+            let x = i32::from(unit.pos.x);
+            let y = i32::from(unit.pos.y);
+
+            let dx = (x - 3).abs().min((x - 4).abs());
+            let dy = (y - 3).abs().min((y - 4).abs());
+
+            let center_bonus = 6 - dx - dy;
+
+            position_score += sign * center_bonus;
         }
     }
 
-    score
+    // Malus en cas de pass pour rendre le jeu dynamic malgres la possibilité de mauvais choix
+    for team in [Team::Blue, Team::Red] {
+        let streak = game.pass_streak[team.index()];
+
+        let penalty = if streak > 0 {
+            1 + i32::from(streak.saturating_sub(3))
+        } else {
+            0
+        };
+
+        if team == root {
+            score -= penalty;
+        } else {
+            score += penalty;
+        }
+    }
+    score * 100 + position_score
 }
 
 /// Valeur matérielle de présence d'une unité vivante selon son type.
@@ -179,63 +218,59 @@ fn ordered_actions(game: &Game) -> Vec<Action> {
     // TODO Exercice 4 : optionnel, ordre tactique sans supprimer de coup.
     game.legal_actions()
 }
-pub fn alpha_beta(game: &Game, depth: u8, root: Team, mut alpha: i32, mut beta: i32) -> i32 {
-    // Exercice 4 : récursion Max/Min, bornes alpha/bêta, coupure.
-    // Condition d'arrêt
-    if depth == 0 || game.outcome != Outcome::Playing {
-        return evaluate(game, root);
-    }
-
-    // Récupérer toutes les actions possibles
-    let actions = ordered_actions(game);
-
-    if game.turn == root {
-        // MAX : notre camp
-        let mut best = i32::MIN;
-
-        for action in actions {
-            let next = game.simulated(action);
-
-            let score = alpha_beta(&next, depth - 1, root, alpha, beta);
-            best = best.max(score);
-            alpha = alpha.max(best);
-
-            if alpha >= beta {
-                break;
-            }
-        }
-
-        best
-    } else {
-        // MIN : camp adverse
-        let mut best = i32::MAX;
-
-        for action in actions {
-            let next = game.simulated(action);
-
-            let score = alpha_beta(&next, depth - 1, root, alpha, beta);
-
-            best = best.min(score);
-            beta = beta.min(best);
-
-            if alpha >= beta {
-                break;
-            }
-        }
-
-        best
-    }
+/// Alpha-bêta de référence, avec l'évaluation matérielle.
+pub fn alpha_beta(game: &Game, depth: u8, root: Team, alpha: i32, beta: i32) -> i32 {
+    alpha_beta_with_eval(game, depth, root, alpha, beta, evaluate)
 }
 
+fn alpha_beta_with_eval(
+    game: &Game,
+    depth: u8,
+    root: Team,
+    mut alpha: i32,
+    mut beta: i32,
+    evaluation: EvaluationFn,
+) -> i32 {
+    if depth == 0 || game.outcome != Outcome::Playing {
+        return evaluation(game, root);
+    }
+
+    let maximizing = game.turn == root;
+    let mut best = if maximizing { i32::MIN } else { i32::MAX };
+
+    for action in ordered_actions(game) {
+        let next = game.simulated(action);
+        let score = alpha_beta_with_eval(&next, depth - 1, root, alpha, beta, evaluation);
+
+        if maximizing {
+            best = best.max(score);
+            alpha = alpha.max(best);
+        } else {
+            best = best.min(score);
+            beta = beta.min(best);
+        }
+
+        if alpha >= beta {
+            break;
+        }
+    }
+
+    best
+}
+
+/// Score d'une action avec l'évaluation matérielle de référence.
 pub fn score_action(game: &Game, action: Action, depth: u8) -> i32 {
-    // Exercice 4 : simuler puis appeler à profondeur - 1.
+    score_action_with_eval(game, action, depth, evaluate)
+}
+
+fn score_action_with_eval(game: &Game, action: Action, depth: u8, evaluation: EvaluationFn) -> i32 {
     if depth == 0 {
-        return evaluate(game, game.turn);
+        return evaluation(game, game.turn);
     }
 
     let next = game.simulated(action);
 
-    alpha_beta(&next, depth - 1, game.turn, i32::MIN, i32::MAX)
+    alpha_beta_with_eval(&next, depth - 1, game.turn, i32::MIN, i32::MAX, evaluation)
 }
 fn select(actions: Vec<Action>, scores: Vec<i32>) -> Option<Action> {
     // Exercice 4 : départage déterministe par dernier maximum.
@@ -254,9 +289,18 @@ fn select(actions: Vec<Action>, scores: Vec<i32>) -> Option<Action> {
 /// Exercice 4 : évaluer toutes les branches racine à depth, sans limite de nœuds.
 /// Même résultat exact dans les deux modes, départage déterministe.
 pub fn search_report(game: &Game, depth: u8, parallel: bool) -> SearchReport {
+    search_report_with_eval(game, depth, parallel, DEFAULT_EVALUATION)
+}
+
+/// Même recherche exacte et même ordre des actions pour les deux heuristiques.
+pub fn search_report_with_eval(
+    game: &Game,
+    depth: u8,
+    parallel: bool,
+    evaluation: EvaluationFn,
+) -> SearchReport {
     let actions = game.legal_actions();
 
-    // Aucune recherche possible
     if actions.is_empty() || depth == 0 {
         return SearchReport {
             action: None,
@@ -264,20 +308,18 @@ pub fn search_report(game: &Game, depth: u8, parallel: bool) -> SearchReport {
         };
     }
 
-    // Calcul des scores (parallèle à la racine avec Rayon, ou séquentiel)
     let scores: Vec<i32> = if parallel {
         actions
             .par_iter()
-            .map(|&action| score_action(game, action, depth))
+            .map(|&action| score_action_with_eval(game, action, depth, evaluation))
             .collect()
     } else {
         actions
             .iter()
-            .map(|&action| score_action(game, action, depth))
+            .map(|&action| score_action_with_eval(game, action, depth, evaluation))
             .collect()
     };
 
-    // Sélection de la meilleure action
     SearchReport {
         action: select(actions, scores),
         completed_depth: depth,
