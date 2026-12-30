@@ -1,8 +1,23 @@
-use std::{hint::black_box, time::Instant};
+use std::{
+    hint::black_box,
+    thread,
+    time::{Duration, Instant},
+};
 use tactical_arena::{
     ai::{ParallelStrategy, SequentialStrategy, Strategy},
     model::*,
 };
+
+fn median(samples: &mut [Duration]) -> Duration {
+    samples.sort_unstable();
+    let mid = samples.len() / 2;
+    if samples.len() % 2 == 1 {
+        samples[mid]
+    } else {
+        (samples[mid - 1] + samples[mid]) / 2
+    }
+}
+
 fn main() {
     let depth = std::env::args()
         .nth(1)
@@ -39,11 +54,16 @@ fn main() {
         }
     }
     let _ = ParallelStrategy { depth: 1 }.choose_action(&games[0]);
+    let logical_cores = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(0);
     println!(
-        "Alpha-bêta exact, profondeur {depth}, {} threads Rayon, état {}",
+        "Alpha-bêta exact, profondeur {depth}, {logical_cores} cœurs logiques, {} threads Rayon, état {}",
         rayon::current_num_threads(),
         if small { "fin de partie" } else { "ouverture" }
     );
+    let mut seq_times = Vec::with_capacity(3);
+    let mut par_times = Vec::with_capacity(3);
     for _ in 0..3 {
         let mut baseline = None;
         for parallel in [false, true] {
@@ -57,17 +77,30 @@ fn main() {
                 .iter()
                 .map(|g| black_box(s.analyze(black_box(g))))
                 .collect();
+            let elapsed = start.elapsed();
             println!(
                 "{} : {:?} / {} décisions",
                 if parallel { "Rayon" } else { "Séquentiel" },
-                start.elapsed(),
+                elapsed,
                 decisions.len()
             );
             if parallel {
                 assert_eq!(baseline.as_ref(), Some(&decisions));
+                par_times.push(elapsed);
             } else {
                 baseline = Some(decisions);
+                seq_times.push(elapsed);
             }
         }
     }
+    let ts = median(&mut seq_times);
+    let tp = median(&mut par_times);
+    let speedup = if tp.is_zero() {
+        f64::INFINITY
+    } else {
+        ts.as_secs_f64() / tp.as_secs_f64()
+    };
+    println!(
+        "Médianes : Ts = {ts:?}, Tp = {tp:?}, Accélération Ts/Tp = {speedup:.2}x (décisions identiques : OK)"
+    );
 }
