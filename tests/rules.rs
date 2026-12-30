@@ -689,3 +689,110 @@ fn strategy_uses_current_controller() {
     assert_eq!(report.completed_depth, 1);
     assert!(report.action.is_some());
 }
+
+#[tokio::test]
+async fn stale_revision_rejected_for_human_and_ai() {
+    let mut g = clear();
+    g.controllers = [
+        Controller::Human,
+        Controller::Ai {
+            difficulty: Difficulty::Recruit,
+            parallel: false,
+        },
+    ];
+    let shared = Shared::new(g);
+
+    let v = shared.human_turn(0, Action::Pass).await.unwrap();
+    assert_eq!(v.revision, 1);
+
+    assert!(shared.ai_turn(0).await.is_err());
+    assert_eq!(shared.session.lock().await.revision, 1);
+    assert_eq!(shared.session.lock().await.game.ply, 1);
+
+    let mut fresh = clear();
+    fresh.controllers = [Controller::Human; 2];
+    shared.session.lock().await.replace(fresh);
+
+    assert!(shared.human_turn(0, Action::Pass).await.is_err());
+    assert!(shared.human_turn(1, Action::Pass).await.is_err());
+    {
+        let s = shared.session.lock().await;
+        assert_eq!(s.revision, 2);
+        assert_eq!(s.game.ply, 0);
+    }
+
+    let v = shared.human_turn(2, Action::Pass).await.unwrap();
+    assert_eq!(v.revision, 3);
+    assert_eq!(v.game.ply, 1);
+}
+
+#[tokio::test]
+async fn reset_during_ai_search_discards_stale_result() {
+    let mut g = game();
+    g.controllers = [
+        Controller::Ai {
+            difficulty: Difficulty::Scout,
+            parallel: true,
+        },
+        Controller::Human,
+    ];
+    let shared = Shared::new(g);
+    let worker = shared.clone();
+
+    let handle = tokio::spawn(async move { worker.ai_turn(0).await });
+
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+
+    let mut replacement = clear();
+    replacement.controllers = [
+        Controller::Ai {
+            difficulty: Difficulty::Recruit,
+            parallel: false,
+        },
+        Controller::Human,
+    ];
+    shared.session.lock().await.replace(replacement);
+
+    let stale_result = handle.await.unwrap();
+    assert!(
+        stale_result.is_err(),
+        "un calcul lancé sur une ancienne révision ne doit pas être validé"
+    );
+
+    {
+        let s = shared.session.lock().await;
+        assert_eq!(s.revision, 1);
+        assert_eq!(s.game.ply, 0);
+        assert_eq!(s.game.turn, Team::Blue);
+    }
+    assert_eq!(shared.ai_slot.available_permits(), 1);
+
+    let v = shared.ai_turn(1).await.unwrap();
+    assert_eq!(v.revision, 2);
+    assert_eq!(v.game.ply, 1);
+    assert_eq!(v.game.turn, Team::Red);
+}
+
+#[tokio::test]
+async fn human_blue_then_ai_red() {
+    let mut g = clear();
+    g.controllers = [
+        Controller::Human,
+        Controller::Ai {
+            difficulty: Difficulty::Scout,
+            parallel: true,
+        },
+    ];
+    let shared = Shared::new(g);
+
+    assert!(shared.ai_turn(0).await.is_err());
+    let v = shared.human_turn(0, Action::Pass).await.unwrap();
+    assert_eq!(v.game.turn, Team::Red);
+    assert_eq!(v.revision, 1);
+
+    assert!(shared.human_turn(1, Action::Pass).await.is_err());
+    let v = shared.ai_turn(1).await.unwrap();
+    assert_eq!(v.game.turn, Team::Blue);
+    assert_eq!(v.game.ply, 2);
+    assert_eq!(v.revision, 2);
+}
