@@ -641,3 +641,30 @@ async fn ai_blue_then_human_red() {
     assert!(shared.ai_turn(1).await.is_err());
     assert!(shared.human_turn(1, Action::Pass).await.is_ok());
 }
+#[test]
+fn ai_no_action_when_finished() {
+    let mut g = clear();
+
+    g.outcome = Outcome::Won(Team::Blue);
+
+    let mut strategy = SequentialStrategy { depth: 3 };
+    let report = strategy.analyze(&g);
+
+    assert_eq!(report.action, None);
+    assert_eq!(report.completed_depth, 0);
+}
+#[test]
+fn sequential_is_deterministic() {
+    let g = endgame();
+    let before = g.clone();
+
+    let mut strategy = SequentialStrategy { depth: 1 };
+
+    let first = strategy.analyze(&g);
+    let second = strategy.analyze(&g);
+
+    assert_eq!(first, second);
+    assert_eq!(g, before);
+    assert!(first.action.is_some());
+    assert_eq!(first.completed_depth, 1);
+}
