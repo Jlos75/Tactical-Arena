@@ -253,6 +253,9 @@ pub struct Game {
     pub units: Vec<Unit>,
     pub turn: Team,
     pub last: [Option<u8>; 2],
+    /// Nombre de passages consécutifs de chaque camp.
+    #[serde(default)]
+    pub pass_streak: [u8; 2],
     pub ply: u32,
     pub outcome: Outcome,
     pub log: Vec<String>,
