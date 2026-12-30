@@ -5,6 +5,12 @@ use std::cmp::Reverse;
 
 const WIN_SCORE: i32 = 100_000;
 
+/// Signature commune des heuristiques, utilisées par la même recherche.
+pub type EvaluationFn = fn(&Game, Team) -> i32;
+
+// À choisir après la comparaison expérimentale. La référence reste matérielle.
+const DEFAULT_EVALUATION: EvaluationFn = evaluate_tactical;
+
 pub trait Strategy: Send {
     fn analyze(&mut self, game: &Game) -> SearchReport;
     fn choose_action(&mut self, game: &Game) -> Option<Action> {
@@ -179,63 +185,59 @@ fn ordered_actions(game: &Game) -> Vec<Action> {
     // TODO Exercice 4 : optionnel, ordre tactique sans supprimer de coup.
     game.legal_actions()
 }
-pub fn alpha_beta(game: &Game, depth: u8, root: Team, mut alpha: i32, mut beta: i32) -> i32 {
-    // Exercice 4 : récursion Max/Min, bornes alpha/bêta, coupure.
-    // Condition d'arrêt
-    if depth == 0 || game.outcome != Outcome::Playing {
-        return evaluate(game, root);
-    }
-
-    // Récupérer toutes les actions possibles
-    let actions = ordered_actions(game);
-
-    if game.turn == root {
-        // MAX : notre camp
-        let mut best = i32::MIN;
-
-        for action in actions {
-            let next = game.simulated(action);
-
-            let score = alpha_beta(&next, depth - 1, root, alpha, beta);
-            best = best.max(score);
-            alpha = alpha.max(best);
-
-            if alpha >= beta {
-                break;
-            }
-        }
-
-        best
-    } else {
-        // MIN : camp adverse
-        let mut best = i32::MAX;
-
-        for action in actions {
-            let next = game.simulated(action);
-
-            let score = alpha_beta(&next, depth - 1, root, alpha, beta);
-
-            best = best.min(score);
-            beta = beta.min(best);
-
-            if alpha >= beta {
-                break;
-            }
-        }
-
-        best
-    }
+/// Alpha-bêta de référence, avec l'évaluation matérielle.
+pub fn alpha_beta(game: &Game, depth: u8, root: Team, alpha: i32, beta: i32) -> i32 {
+    alpha_beta_with_eval(game, depth, root, alpha, beta, evaluate)
 }
 
+fn alpha_beta_with_eval(
+    game: &Game,
+    depth: u8,
+    root: Team,
+    mut alpha: i32,
+    mut beta: i32,
+    evaluation: EvaluationFn,
+) -> i32 {
+    if depth == 0 || game.outcome != Outcome::Playing {
+        return evaluation(game, root);
+    }
+
+    let maximizing = game.turn == root;
+    let mut best = if maximizing { i32::MIN } else { i32::MAX };
+
+    for action in ordered_actions(game) {
+        let next = game.simulated(action);
+        let score = alpha_beta_with_eval(&next, depth - 1, root, alpha, beta, evaluation);
+
+        if maximizing {
+            best = best.max(score);
+            alpha = alpha.max(best);
+        } else {
+            best = best.min(score);
+            beta = beta.min(best);
+        }
+
+        if alpha >= beta {
+            break;
+        }
+    }
+
+    best
+}
+
+/// Score d'une action avec l'évaluation matérielle de référence.
 pub fn score_action(game: &Game, action: Action, depth: u8) -> i32 {
-    // Exercice 4 : simuler puis appeler à profondeur - 1.
+    score_action_with_eval(game, action, depth, evaluate)
+}
+
+fn score_action_with_eval(game: &Game, action: Action, depth: u8, evaluation: EvaluationFn) -> i32 {
     if depth == 0 {
-        return evaluate(game, game.turn);
+        return evaluation(game, game.turn);
     }
 
     let next = game.simulated(action);
 
-    alpha_beta(&next, depth - 1, game.turn, i32::MIN, i32::MAX)
+    alpha_beta_with_eval(&next, depth - 1, game.turn, i32::MIN, i32::MAX, evaluation)
 }
 fn select(actions: Vec<Action>, scores: Vec<i32>) -> Option<Action> {
     // Exercice 4 : départage déterministe par dernier maximum.
@@ -254,9 +256,18 @@ fn select(actions: Vec<Action>, scores: Vec<i32>) -> Option<Action> {
 /// Exercice 4 : évaluer toutes les branches racine à depth, sans limite de nœuds.
 /// Même résultat exact dans les deux modes, départage déterministe.
 pub fn search_report(game: &Game, depth: u8, parallel: bool) -> SearchReport {
+    search_report_with_eval(game, depth, parallel, DEFAULT_EVALUATION)
+}
+
+/// Même recherche exacte et même ordre des actions pour les deux heuristiques.
+pub fn search_report_with_eval(
+    game: &Game,
+    depth: u8,
+    parallel: bool,
+    evaluation: EvaluationFn,
+) -> SearchReport {
     let actions = game.legal_actions();
 
-    // Aucune recherche possible
     if actions.is_empty() || depth == 0 {
         return SearchReport {
             action: None,
@@ -264,20 +275,18 @@ pub fn search_report(game: &Game, depth: u8, parallel: bool) -> SearchReport {
         };
     }
 
-    // Calcul des scores (parallèle à la racine avec Rayon, ou séquentiel)
     let scores: Vec<i32> = if parallel {
         actions
             .par_iter()
-            .map(|&action| score_action(game, action, depth))
+            .map(|&action| score_action_with_eval(game, action, depth, evaluation))
             .collect()
     } else {
         actions
             .iter()
-            .map(|&action| score_action(game, action, depth))
+            .map(|&action| score_action_with_eval(game, action, depth, evaluation))
             .collect()
     };
 
-    // Sélection de la meilleure action
     SearchReport {
         action: select(actions, scores),
         completed_depth: depth,
