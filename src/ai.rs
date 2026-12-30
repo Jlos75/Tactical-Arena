@@ -68,12 +68,67 @@ fn ordered_actions(game: &Game) -> Vec<Action> {
     game.legal_actions()
 }
 pub fn alpha_beta(game: &Game, depth: u8, root: Team, mut alpha: i32, mut beta: i32) -> i32 {
-    // TODO Exercice 4 : récursion Max/Min, bornes alpha/bêta, coupure.
-    let _ = (game, depth, root, alpha, beta);
-    0
+    // Exercice 4 : récursion Max/Min, bornes alpha/bêta, coupure.
+    // Condition d'arrêt
+    if depth == 0 || game.outcome != Outcome::Playing {
+        return evaluate(game, root);
+    }
+
+    // Récupérer toutes les actions possibles
+    let actions = ordered_actions(game);
+
+    if game.turn == root {
+        // MAX : notre camp
+        let mut best = i32::MIN;
+
+        for action in actions {
+            let next = game.simulated(action);
+
+            let score = alpha_beta(
+                &next,
+                depth - 1,
+                root,
+                alpha,
+                beta,
+            );
+            best = best.max(score);
+            alpha = alpha.max(best);
+
+            if alpha >= beta {
+                break;
+            }
+        }
+
+        best
+    } else {
+        // MIN : camp adverse
+        let mut best = i32::MAX;
+
+        for action in actions {
+            let next = game.simulated(action);
+
+            let score = alpha_beta(
+                &next,
+                depth - 1,
+                root,
+                alpha,
+                beta,
+            );
+
+            best = best.min(score);
+            beta = beta.min(best);
+
+            if alpha >= beta {
+                break;
+            }
+        }
+
+        best
+    }
 }
+
 pub fn score_action(game: &Game, action: Action, depth: u8) -> i32 {
-    // TODO Exercice 4 : simuler puis appeler alpha_beta à profondeur - 1.
+    // TODO Exercice 4 : simuler puis appeler    à profondeur - 1.
     let _ = (game, action, depth);
     0
 }
