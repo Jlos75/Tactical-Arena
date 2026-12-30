@@ -668,3 +668,24 @@ fn sequential_is_deterministic() {
     assert!(first.action.is_some());
     assert_eq!(first.completed_depth, 1);
 }
+#[test]
+fn strategy_uses_current_controller() {
+    let mut g = endgame();
+
+    g.controllers = [
+        Controller::Human,
+        Controller::Ai {
+            difficulty: Difficulty::Recruit,
+            parallel: false,
+        },
+    ];
+
+    g.turn = Team::Blue;
+    assert!(strategy(&g).is_none());
+
+    g.turn = Team::Red;
+    let report = strategy(&g).unwrap().analyze(&g);
+
+    assert_eq!(report.completed_depth, 1);
+    assert!(report.action.is_some());
+}

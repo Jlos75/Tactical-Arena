@@ -205,7 +205,18 @@ pub fn decide<S: Strategy + ?Sized>(strategy: &mut S, game: &Game) -> Option<Act
     strategy.choose_action(game)
 }
 pub fn strategy(game: &Game) -> Option<Box<dyn Strategy>> {
-    // TODO Exercice 4 : sélectionner le contrôleur du camp courant, son mode et sa profondeur.
-    let _ = game;
-    None
+    //  Exercice 4 : sélectionner le contrôleur du camp courant, son mode et sa profondeur.
+    match game.controllers[game.turn.index()] {
+        Controller::Human => None,
+
+        Controller::Ai { difficulty, parallel } => {
+            let depth = difficulty.depth();
+
+            if parallel {
+                Some(Box::new(ParallelStrategy { depth }))
+            } else {
+                Some(Box::new(SequentialStrategy { depth }))
+            }
+        }
+    }
 }
