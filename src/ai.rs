@@ -9,7 +9,7 @@ const WIN_SCORE: i32 = 100_000;
 pub type EvaluationFn = fn(&Game, Team) -> i32;
 
 // À choisir après la comparaison expérimentale. La référence reste matérielle.
-const DEFAULT_EVALUATION: EvaluationFn = evaluate_tactical;
+const DEFAULT_EVALUATION: EvaluationFn = evaluate;
 
 pub trait Strategy: Send {
     fn analyze(&mut self, game: &Game) -> SearchReport;
@@ -48,22 +48,55 @@ pub fn evaluate(game: &Game, root: Team) -> i32 {
     }
 
     let mut score = 0;
+    let mut position_score = 0;
 
     for unit in &game.units {
-        // Valeur d'une unité éliminée
         let death = if !unit.alive() { 3 } else { 0 };
 
-        // Nombre de PV perdus
-        let hp_lost = i32::from(unit.stats.hp.saturating_sub(unit.hp));
+        let hp_lost = i32::from(
+            unit.stats.hp.saturating_sub(unit.hp)
+        );
 
-        if unit.team == root {
-            score -= death + hp_lost;
+        let capacity = if unit.alive() && !unit.special_used {
+            1
         } else {
-            score += death + hp_lost;
+            0
+        };
+
+        let sign = if unit.team == root { 1 } else { -1 };
+
+        score += sign * (capacity - death - hp_lost);
+
+        if unit.alive() {
+            let x = i32::from(unit.pos.x);
+            let y = i32::from(unit.pos.y);
+
+            let dx = (x - 3).abs().min((x - 4).abs());
+            let dy = (y - 3).abs().min((y - 4).abs());
+
+            let center_bonus = 6 - dx - dy;
+
+            position_score += sign * center_bonus;
         }
     }
 
-    score
+    // Malus en cas de pass pour rendre le jeu dynamic malgres la possibilité de mauvais choix
+    for team in [Team::Blue, Team::Red] {
+        let streak = game.pass_streak[team.index()];
+
+        let penalty = if streak > 0 {
+            1 + i32::from(streak.saturating_sub(3))
+        } else {
+            0
+        };
+
+        if team == root {
+            score -= penalty;
+        } else {
+            score += penalty;
+        }
+    }
+    score * 100 + position_score
 }
 
 /// Valeur matérielle de présence d'une unité vivante selon son type.
