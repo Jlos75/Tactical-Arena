@@ -1,7 +1,6 @@
 //! Alpha-bêta sur des tours complets. Rayon seulement à la racine.
 use crate::model::*;
 use rayon::prelude::*;
-use std::cmp::Reverse;
 
 const WIN_SCORE: i32 = 100_000;
 
@@ -53,9 +52,7 @@ pub fn evaluate(game: &Game, root: Team) -> i32 {
     for unit in &game.units {
         let death = if !unit.alive() { 3 } else { 0 };
 
-        let hp_lost = i32::from(
-            unit.stats.hp.saturating_sub(unit.hp)
-        );
+        let hp_lost = i32::from(unit.stats.hp.saturating_sub(unit.hp));
 
         let capacity = if unit.alive() && !unit.special_used {
             1
@@ -415,10 +412,11 @@ mod tests {
         place(&mut threatened, 6, Pos::new(3, 1), 4); // Peut se déplacer en (2,1) et éliminer u0 (2 PV)
 
         assert!(evaluate_tactical(&threatened, Team::Blue) < evaluate_tactical(&safe, Team::Blue));
-        // L'évaluation matérielle seule ne voit pas encore la menace :
+        // L'évaluation matérielle ne voit pas la menace : seuls les 2 points de
+        // position (center_bonus du soldat rouge passant de 2 à 4) changent.
         assert_eq!(
-            evaluate(&threatened, Team::Blue),
-            evaluate(&safe, Team::Blue)
+            evaluate(&threatened, Team::Blue) - evaluate(&safe, Team::Blue),
+            -2
         );
 
         // Scénario 2 : Élimination possible par l'archer bleu (Volée sur un ennemi à 2 PV).
