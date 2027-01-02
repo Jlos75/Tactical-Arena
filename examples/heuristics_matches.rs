@@ -8,7 +8,8 @@ use tactical_arena::{
     model::*,
 };
 
-const DEPTH: u8 = 6;
+const DEPTH: u8 = 3;
+const SEEDS: &[u32] = &[5, 10, 11,12,13,14,15];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Heuristic {
@@ -38,12 +39,24 @@ struct Matchup {
     heuristics: [Heuristic; 2], // Bleus, Rouges
 }
 
-const MATCHUPS: [Matchup; 4] = [
-    Matchup { seed: 42, heuristics: [Heuristic::Material, Heuristic::Tactical] },
-    Matchup { seed: 42, heuristics: [Heuristic::Tactical, Heuristic::Material] },
-    Matchup { seed: 123, heuristics: [Heuristic::Material, Heuristic::Tactical] },
-    Matchup { seed: 123, heuristics: [Heuristic::Tactical, Heuristic::Material] },
-];
+
+fn build_matchups(seeds: &[u32]) -> Vec<Matchup> {
+    let mut matchups = Vec::with_capacity(seeds.len() * 2);
+
+    for &seed in seeds {
+        matchups.push(Matchup {
+            seed,
+            heuristics: [Heuristic::Material, Heuristic::Tactical],
+        });
+
+        matchups.push(Matchup {
+            seed,
+            heuristics: [Heuristic::Tactical, Heuristic::Material],
+        });
+    }
+
+    matchups
+}
 
 fn initial_game(seed: u32) -> Game {
     Game::new(
@@ -109,7 +122,10 @@ fn main() {
     let mut tactical_wins = 0;
     let mut draws = 0;
 
-    for (i, matchup) in MATCHUPS.into_iter().enumerate() {
+    let matchups = build_matchups(SEEDS);
+    let total_matches = matchups.len();
+
+    for (i, matchup) in matchups.into_iter().enumerate() {
         let number = i + 1;
         let start = Instant::now();
         let (game, stats) = play_game(initial_game(matchup.seed), matchup, number);
